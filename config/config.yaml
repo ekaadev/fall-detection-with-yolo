@@ -1,0 +1,123 @@
+# ============================================================================
+# Fall Detection System Configuration
+# ============================================================================
+
+# Model Settings
+model:
+  # YOLOv11-pose model variant: yolo11n-pose, yolo11s-pose, yolo11m-pose, yolo11l-pose, yolo11x-pose
+  variant: "yolo11n-pose"
+  # Confidence threshold for pose detection
+  confidence: 0.5
+  # IOU threshold for NMS
+  iou_threshold: 0.45
+  # Device: 'cuda', 'cuda:0', 'cpu', or 'auto' (auto-detect)
+  device: "auto"
+
+# Video Source Settings
+video:
+  # Source: 0 for webcam, or path to video file, or RTSP URL
+  source: 0
+  # Frame width (0 for original)
+  width: 640
+  # Frame height (0 for original)
+  height: 480
+  # Target FPS (0 for original)
+  fps: 30
+
+# Fall Detection Algorithm Settings
+fall_detection:
+  # Minimum keypoint confidence to consider valid
+  keypoint_confidence: 0.3
+
+  # Body aspect ratio threshold (height/width)
+  # Lower ratio = more horizontal = possible fall
+  aspect_ratio_threshold: 1.0
+
+  # Hip height threshold relative to initial standing height
+  # If hips drop below this percentage of normal, consider fall
+  hip_height_threshold: 0.5
+
+  # Shoulder angle threshold (degrees from vertical)
+  # If shoulders tilt beyond this angle, possible fall
+  shoulder_angle_threshold: 60
+
+  # Velocity threshold for sudden movement (pixels/frame)
+  velocity_threshold: 15
+
+  # Number of consecutive frames to confirm fall
+  confirmation_frames: 8
+
+  # Cooldown period after alert (seconds)
+  alert_cooldown: 30
+
+  # Enable ground contact detection
+  ground_contact_detection: true
+
+  # Floor reference (percentage from bottom of frame, 0-100)
+  floor_level_percent: 85
+
+# Telegram Alert Settings
+telegram:
+  # Enable Telegram notifications
+  enabled: true
+  # Bot token (from @BotFather)
+  bot_token: "YOUR_BOT_TOKEN_HERE"
+  # Chat ID to send alerts
+  chat_id: "YOUR_CHAT_ID_HERE"
+  # Include keypoint snapshot in alert (privacy-safe, skeleton only)
+  send_skeleton_image: true
+  # Alert message template
+  message_template: "⚠️ FALL DETECTED!\n📍 Location: {location}\n🕐 Time: {time}\n👤 Person ID: {person_id}\n📊 Confidence: {confidence:.1%}"
+  # Location name for alerts
+  location: "Monitoring Area"
+
+# Display Settings
+display:
+  # Show video window
+  show_window: true
+  # Window name
+  window_name: "Fall Detection System"
+  # Draw keypoints on frame
+  draw_keypoints: true
+  # Draw bounding boxes
+  draw_bbox: true
+  # Draw skeleton connections
+  draw_skeleton: true
+  # Show FPS counter
+  show_fps: true
+  # Show detection status
+  show_status: true
+  # Font scale
+  font_scale: 0.6
+
+# Logging Settings
+logging:
+  # Log level: DEBUG, INFO, WARNING, ERROR
+  level: "INFO"
+  # Log file path (empty for console only)
+  file: "logs/fall_detection.log"
+  # Max log file size (MB)
+  max_size_mb: 10
+  # Number of backup files to keep
+  backup_count: 5
+
+# Privacy Settings
+privacy:
+  # Never save raw video frames
+  save_video: false
+  # Only process keypoints, discard frame data after detection
+  keypoints_only: true
+  # Blur faces if detected (extra privacy)
+  blur_faces: false
+
+# Performance Settings
+performance:
+  # Skip frames for processing (1 = process every frame)
+  frame_skip: 1
+  # Enable multi-threading
+  multi_thread: true
+  # Batch size for inference
+  batch_size: 1
+  # Use half precision (FP16) on GPU
+  half_precision: true
+

@@ -1,0 +1,6 @@
+# Log files
+!.gitkeep
+# Keep this directory
+
+*.log
+
