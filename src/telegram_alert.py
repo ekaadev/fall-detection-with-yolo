@@ -226,16 +226,22 @@ class TelegramAlertSystem:
             True if alert was sent successfully.
         """
         try:
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                # Create a new task if loop is already running
-                future = asyncio.ensure_future(self.send_alert(fall_event, frame, frame_shape))
-                return False  # Can't wait for result in running loop
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                loop = None
+
+            if loop and loop.is_running():
+                # Loop is running, schedule the task
+                logger.info("Event loop running, scheduling alert task")
+                loop.create_task(self.send_alert(fall_event, frame, frame_shape))
+                return True
             else:
-                return loop.run_until_complete(self.send_alert(fall_event, frame, frame_shape))
-        except RuntimeError:
-            # No event loop, create one
-            return asyncio.run(self.send_alert(fall_event, frame, frame_shape))
+                # No running loop, run until complete
+                return asyncio.run(self.send_alert(fall_event, frame, frame_shape))
+        except Exception as e:
+            logger.error(f"Error in sync alert sending: {e}")
+            return False
 
     def _generate_skeleton_image(
         self,
