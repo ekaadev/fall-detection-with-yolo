@@ -66,6 +66,9 @@ class PersonState:
     # Is currently in fall state
     is_fallen: bool = False
 
+    # Last calculated indicators (for visualization)
+    last_indicators: Dict[str, float] = field(default_factory=dict)
+
 
 @dataclass
 class FallEvent:
@@ -94,14 +97,14 @@ class FallDetector:
     def __init__(
         self,
         keypoint_confidence: float = 0.3,
-        aspect_ratio_threshold: float = 1.0,
-        hip_height_threshold: float = 0.5,
-        shoulder_angle_threshold: float = 60,
-        velocity_threshold: float = 15,
-        confirmation_frames: int = 8,
-        alert_cooldown: float = 30,
-        ground_contact_detection: bool = True,
-        floor_level_percent: float = 85,
+        aspect_ratio_threshold: float = 0.9,  # Slightly relaxed for webcam
+        hip_height_threshold: float = 0.6,    # Stricter: hips must drop significantly
+        shoulder_angle_threshold: float = 45, # Stricter: 45 degrees is already quite tilted
+        velocity_threshold: float = 12,       # More sensitive to slower falls
+        confirmation_frames: int = 5,         # Faster detection
+        alert_cooldown: float = 10,
+        ground_contact_detection: bool = False, # Disable by default for webcam as floor is undefined
+        floor_level_percent: float = 90,
         frame_height: int = 480
     ):
         """
@@ -223,6 +226,10 @@ class FallDetector:
                 # Update activity state
                 state.activity = self._classify_activity(pose, indicators)
 
+                state.activity = self._classify_activity(pose, indicators)
+
+            # Store indicators for visualization
+            state.last_indicators = indicators
             state.last_update_time = frame_time
 
         # Clean up old states (persons no longer visible)
@@ -455,18 +462,25 @@ class FallDetector:
         if aspect_ratio < 0.5 and indicators['ground_proximity'] > 0.6:
             return ActivityState.LYING
 
-        # Sitting detection (moderate hip drop, still upright)
-        if hip_height_ratio < 0.7 and body_orientation < 30 and aspect_ratio > 0.8:
+        # Sitting detection
+        # - Hip height dropped (ratio < 0.8)
+        # - Upper body still relatively upright (angle < 40)
+        # - Aspect ratio not extremely low (still > 0.6)
+        if hip_height_ratio < 0.8 and body_orientation < 40 and aspect_ratio > 0.6:
             return ActivityState.SITTING
 
-        # Bending detection (torso angled but not horizontal)
-        if body_orientation > 45 and body_orientation < 80 and aspect_ratio > 0.7:
+        # Bending detection
+        # - Torso angled (> 40) but not horizontal (< 80)
+        # - Hips haven't dropped as much as sitting usually
+        if body_orientation >= 40 and body_orientation < 80 and aspect_ratio > 0.6:
             return ActivityState.BENDING
 
         # Standing/Walking (default upright posture)
-        if aspect_ratio > 1.2 and body_orientation < 20:
-            # Could add velocity check for walking vs standing
-            if abs(indicators['vertical_velocity']) > 2:
+        # - Upright torso
+        # - Normal aspect ratio
+        if aspect_ratio >= 0.8 and body_orientation < 40:
+             # Check for walking velocity
+            if abs(indicators['vertical_velocity']) > 2 or abs(indicators.get('horizontal_velocity', 0)) > 2:
                 return ActivityState.WALKING
             return ActivityState.STANDING
 

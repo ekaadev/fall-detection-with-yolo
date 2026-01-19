@@ -111,8 +111,9 @@ class VideoCapture:
             actual_width = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             actual_height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
             actual_fps = self.cap.get(cv2.CAP_PROP_FPS)
+            self.fps = actual_fps if actual_fps > 0 else 30.0
 
-            logger.info(f"Video capture started: {actual_width}x{actual_height} @ {actual_fps:.1f} FPS")
+            logger.info(f"Video capture started: {actual_width}x{actual_height} @ {self.fps:.1f} FPS")
 
             self.is_running = True
             self._fps_start_time = time.time()
@@ -376,7 +377,7 @@ class FrameVisualizer:
 
         # Draw status
         if self.show_status:
-            self._draw_status(output, len(poses), fall_detected)
+            self._draw_status(output, poses, fall_states, fall_detected)
 
         # Draw fall alert overlay
         if fall_detected:
@@ -421,6 +422,39 @@ class FrameVisualizer:
             color,
             1
         )
+
+        # Draw detailed indicators if available (Real-time Evaluation)
+        if state and state.last_indicators:
+            ind_y = y1 + 25
+            indicators = state.last_indicators
+            
+            # Helper to draw metric line
+            def draw_metric(name, value, threshold=None, comp='<'):
+                nonlocal ind_y
+                
+                # Determine color based on threshold violation
+                text_color = (200, 200, 200) # Default gray
+                if threshold is not None:
+                    is_bad = (value < threshold) if comp == '<' else (value > threshold)
+                    if is_bad:
+                        text_color = self.COLORS['warning']
+                
+                text = f"{name}: {value:.2f}"
+                cv2.putText(
+                    frame, text, (x1 + 5, ind_y),
+                    cv2.FONT_HERSHEY_SIMPLEX, self.font_scale * 0.8,
+                    text_color, 1
+                )
+                ind_y += 20
+
+            # Draw key metrics
+            draw_metric("Conf", state.fall_confidence, 0.5, '>')
+            draw_metric("Angle", indicators.get('body_orientation', 0), 45, '>')
+            draw_metric("Ratio", indicators.get('aspect_ratio', 0), 0.9, '<')
+            draw_metric("Hip", indicators.get('hip_height_ratio', 1.0), 0.6, '<')
+            
+            if indicators.get('vertical_velocity', 0) > 5:
+                draw_metric("Vel", indicators['vertical_velocity'], 12, '>')
 
     def _draw_skeleton(self, frame: np.ndarray, pose, color: tuple):
         """Draw skeleton connections."""
@@ -475,18 +509,18 @@ class FrameVisualizer:
             2
         )
 
-    def _draw_status(self, frame: np.ndarray, person_count: int, fall_detected: bool):
-        """Draw detection status."""
+    def _draw_status(self, frame: np.ndarray, poses: list, fall_states: dict, fall_detected: bool):
+        """Draw detection status with detailed activity."""
         h, w = frame.shape[:2]
 
         # Status bar background
-        cv2.rectangle(frame, (0, h - 40), (w, h), (50, 50, 50), -1)
+        cv2.rectangle(frame, (0, h - 40), (w, h), (30, 30, 30), -1)
 
-        # Status text
-        status = f"Persons: {person_count}"
+        # 1. Person count
+        status_text = f"Persons: {len(poses)}"
         cv2.putText(
             frame,
-            status,
+            status_text,
             (10, h - 12),
             cv2.FONT_HERSHEY_SIMPLEX,
             self.font_scale,
@@ -494,21 +528,56 @@ class FrameVisualizer:
             1
         )
 
-        # Fall status indicator
-        if fall_detected:
-            indicator = "FALL DETECTED!"
-            color = self.COLORS['danger']
-        else:
-            indicator = "Monitoring..."
-            color = self.COLORS['normal']
+        # 2. Most critical status
+        # Find the most critical state among all persons
+        # Priority: FALLEN > FALLING > LYING > SITTING > BENDING > STANDING
+        current_status = "NO PERSON"
+        status_color = self.COLORS['text_bg']
+        
+        if poses:
+            # Default
+            current_status = "MONITORING"
+            status_color = self.COLORS['normal']
+            
+            # Check states
+            for pose in poses:
+                state = fall_states.get(pose.person_id)
+                if not state:
+                    continue
+                    
+                activity = state.activity.value.upper()
+                
+                if state.is_fallen:
+                    current_status = f"FALL DETECTED ({activity})"
+                    status_color = self.COLORS['danger']
+                    break # Highest priority
+                
+                elif activity in ["FALLING", "LYING"]:
+                    current_status = f"WARNING: {activity}"
+                    status_color = self.COLORS['warning']
+                
+                elif activity == "SITTING" and current_status not in ["FALL DETECTED", "WARNING"]:
+                    current_status = "STATUS: SITTING"
+                    status_color = (255, 165, 0) # Orange
+                    
+                elif activity == "STANDING" and "STATUS" not in current_status and "WARNING" not in current_status:
+                    current_status = "STATUS: STANDING"
+                    status_color = self.COLORS['normal']
 
+        # Draw status indicator
+        (text_w, text_h), _ = cv2.getTextSize(
+            current_status, cv2.FONT_HERSHEY_SIMPLEX, self.font_scale, 2
+        )
+        
+        # Right aligned
+        x_pos = w - text_w - 20
         cv2.putText(
             frame,
-            indicator,
-            (w - 200, h - 12),
+            current_status,
+            (x_pos, h - 12),
             cv2.FONT_HERSHEY_SIMPLEX,
             self.font_scale,
-            color,
+            status_color,
             2
         )
 

@@ -143,6 +143,7 @@ class FallDetectionSystem:
                     chat_id=self.config.telegram.chat_id,
                     enabled=self.config.telegram.enabled,
                     send_skeleton_image=self.config.telegram.send_skeleton_image,
+                    send_raw_image=self.config.telegram.send_raw_image,
                     message_template=self.config.telegram.message_template,
                     location=self.config.telegram.location
                 )
@@ -189,10 +190,10 @@ class FallDetectionSystem:
                         break
                     continue
 
-                # Frame skipping
-                self._frame_skip_counter += 1
-                if self._frame_skip_counter % self.config.performance.frame_skip != 0:
-                    continue
+                # Frame skipping - DISABLED to match demo.py smoothness
+                # self._frame_skip_counter += 1
+                # if self._frame_skip_counter % self.config.performance.frame_skip != 0:
+                #     continue
 
                 # Process frame
                 start_time = time.time()
@@ -205,7 +206,7 @@ class FallDetectionSystem:
 
                 # Handle fall events
                 for fall_event in fall_events:
-                    self._handle_fall_event(fall_event, frame_data.frame.shape)
+                    self._handle_fall_event(fall_event, frame_data.frame)
 
                 detection_time = (time.time() - start_time) * 1000
 
@@ -230,8 +231,10 @@ class FallDetectionSystem:
 
                     cv2.imshow(self.config.display.window_name, display_frame)
 
-                    # Handle keyboard input
+                    # Match demo.py speed: Process every frame, minimal wait
+                    # Reliance on inference time for pacing
                     key = cv2.waitKey(1) & 0xFF
+                    
                     if key == ord('q'):
                         logger.info("Quit requested")
                         break
@@ -258,7 +261,7 @@ class FallDetectionSystem:
         finally:
             self.stop()
 
-    def _handle_fall_event(self, fall_event, frame_shape):
+    def _handle_fall_event(self, fall_event, frame):
         """Handle detected fall event."""
         self.stats['falls_detected'] += 1
 
@@ -273,7 +276,7 @@ class FallDetectionSystem:
         # Send Telegram alert
         if self.telegram and self.telegram.enabled:
             try:
-                success = self.telegram.send_alert_sync(fall_event, frame_shape)
+                success = self.telegram.send_alert_sync(fall_event, frame)
                 self.fall_logger.log_alert_sent(
                     person_id=fall_event.person_id,
                     alert_type="telegram",
@@ -368,6 +371,12 @@ Examples:
     )
 
     parser.add_argument(
+        '--benchmark',
+        action='store_true',
+        help='Run algorithm accuracy benchmark and exit'
+    )
+
+    parser.add_argument(
         '--log-level',
         type=str,
         default=None,
@@ -421,6 +430,12 @@ def main():
         )
         success = telegram.send_test_message_sync()
         sys.exit(0 if success else 1)
+
+    # Benchmark mode
+    if args.benchmark:
+        from benchmark import benchmark_fall_detector
+        benchmark_fall_detector()
+        sys.exit(0)
 
     # Create and run system
     system = FallDetectionSystem(config)

@@ -27,6 +27,7 @@ from src.logger import setup_logging
 from src.pose_detector import PoseDetector, PersonPose, KeypointIndex
 from src.fall_detector import FallDetector, ActivityState
 from src.video_processor import FrameVisualizer
+from src.telegram_alert import TelegramAlertSystem
 
 
 def create_synthetic_keypoints(
@@ -280,6 +281,24 @@ def run_video_demo(video_path: str = None):
     # Initialize visualizer
     visualizer = FrameVisualizer()
 
+    # Initialize Telegram alerts
+    telegram = None
+    if config.telegram.enabled:
+        print("Initializing Telegram alert system...")
+        telegram = TelegramAlertSystem(
+            bot_token=config.telegram.bot_token,
+            chat_id=config.telegram.chat_id,
+            enabled=config.telegram.enabled,
+            send_skeleton_image=config.telegram.send_skeleton_image,
+            send_raw_image=config.telegram.send_raw_image,
+            message_template=config.telegram.message_template,
+            location=config.telegram.location
+        )
+        if telegram.enabled:
+            print("Telegram alerts enabled")
+        else:
+            print("Telegram alerts disabled (check config)")
+
     # Open video source
     if is_webcam:
         print(f"Opening webcam {source}...")
@@ -350,6 +369,17 @@ def run_video_demo(video_path: str = None):
                     fall_count += len(fall_events)
                     for event in fall_events:
                         print(f"\n⚠️  FALL DETECTED! Person {event.person_id} - Confidence: {event.confidence:.1%}")
+                        
+                        # Send Telegram alert
+                        if telegram and telegram.enabled:
+                            try:
+                                success = telegram.send_alert_sync(event, frame)
+                                if success:
+                                    print("  ✅ Telegram alert sent")
+                                else:
+                                    print("  ❌ Failed to send Telegram alert")
+                            except Exception as e:
+                                print(f"  ❌ Error sending alert: {e}")
 
                 # Get states
                 states = fall_detector.get_all_states()
