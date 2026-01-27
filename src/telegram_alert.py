@@ -48,6 +48,7 @@ class TelegramAlertSystem:
         chat_id: str,
         enabled: bool = True,
         send_skeleton_image: bool = True,
+        send_raw_image: bool = False,
         message_template: str = None,
         location: str = "Monitoring Area"
     ):
@@ -59,6 +60,7 @@ class TelegramAlertSystem:
             chat_id: Target chat ID for alerts.
             enabled: Enable/disable alerts.
             send_skeleton_image: Include skeleton visualization in alerts.
+            send_raw_image: Include actual video frame in alerts.
             message_template: Custom message template.
             location: Location name for alerts.
         """
@@ -66,6 +68,7 @@ class TelegramAlertSystem:
         self.chat_id = chat_id
         self.enabled = enabled
         self.send_skeleton_image = send_skeleton_image
+        self.send_raw_image = send_raw_image
         self.location = location
 
         self.message_template = message_template or (
@@ -119,6 +122,7 @@ class TelegramAlertSystem:
     async def send_alert(
         self,
         fall_event: FallEvent,
+        frame: Optional[np.ndarray] = None,
         frame_shape: tuple = (480, 640, 3)
     ) -> bool:
         """
@@ -126,7 +130,8 @@ class TelegramAlertSystem:
 
         Args:
             fall_event: The detected fall event.
-            frame_shape: Shape of the video frame for skeleton generation.
+            frame: The actual video frame (optional).
+            frame_shape: Shape of the video frame (used for skeleton if frame not provided).
 
         Returns:
             True if alert was sent successfully.
@@ -143,15 +148,35 @@ class TelegramAlertSystem:
                 confidence=fall_event.confidence
             )
 
-            if self.send_skeleton_image:
-                # Generate skeleton image
-                skeleton_image = self._generate_skeleton_image(
+            image_to_send = None
+
+            # Priority 1: Send raw frame if enabled and available
+            if self.send_raw_image and frame is not None:
+                image_to_send = frame.copy()
+                
+                # Overlay warning text on raw frame
+                cv2.putText(
+                    image_to_send,
+                    "FALL DETECTED",
+                    (image_to_send.shape[1] // 2 - 100, 40),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    1.0,
+                    (0, 0, 255),
+                    2
+                )
+            
+            # Priority 2: Send skeleton if enabled (and no raw frame sent yet)
+            elif self.send_skeleton_image:
+                # Use frame shape from frame if available
+                shape = frame.shape if frame is not None else frame_shape
+                image_to_send = self._generate_skeleton_image(
                     fall_event.keypoints,
-                    frame_shape
+                    shape
                 )
 
+            if image_to_send is not None:
                 # Convert to bytes
-                _, buffer = cv2.imencode('.png', skeleton_image)
+                _, buffer = cv2.imencode('.png', image_to_send)
                 image_bytes = io.BytesIO(buffer.tobytes())
                 image_bytes.name = 'fall_detection.png'
 
@@ -186,6 +211,7 @@ class TelegramAlertSystem:
     def send_alert_sync(
         self,
         fall_event: FallEvent,
+        frame: Optional[np.ndarray] = None,
         frame_shape: tuple = (480, 640, 3)
     ) -> bool:
         """
@@ -193,22 +219,29 @@ class TelegramAlertSystem:
 
         Args:
             fall_event: The detected fall event.
+            frame: The actual video frame (optional).
             frame_shape: Shape of the video frame.
 
         Returns:
             True if alert was sent successfully.
         """
         try:
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                # Create a new task if loop is already running
-                future = asyncio.ensure_future(self.send_alert(fall_event, frame_shape))
-                return False  # Can't wait for result in running loop
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                loop = None
+
+            if loop and loop.is_running():
+                # Loop is running, schedule the task
+                logger.info("Event loop running, scheduling alert task")
+                loop.create_task(self.send_alert(fall_event, frame, frame_shape))
+                return True
             else:
-                return loop.run_until_complete(self.send_alert(fall_event, frame_shape))
-        except RuntimeError:
-            # No event loop, create one
-            return asyncio.run(self.send_alert(fall_event, frame_shape))
+                # No running loop, run until complete
+                return asyncio.run(self.send_alert(fall_event, frame, frame_shape))
+        except Exception as e:
+            logger.error(f"Error in sync alert sending: {e}")
+            return False
 
     def _generate_skeleton_image(
         self,

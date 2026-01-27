@@ -53,6 +53,7 @@ class TelegramConfig:
     bot_token: str = ""
     chat_id: str = ""
     send_skeleton_image: bool = True
+    send_raw_image: bool = False
     message_template: str = "⚠️ FALL DETECTED!\n📍 Location: {location}\n🕐 Time: {time}\n👤 Person ID: {person_id}\n📊 Confidence: {confidence:.1%}"
     location: str = "Monitoring Area"
 

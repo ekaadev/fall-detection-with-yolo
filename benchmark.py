@@ -148,47 +148,151 @@ def benchmark_model():
 
 
 def benchmark_fall_detector():
-    """Benchmark fall detection algorithm."""
-    print_header("Fall Detection Algorithm Benchmark")
+    """Evaluate fall detection algorithm using synthetic data."""
+    print_header("Fall Detection Evaluation (Synthetic)")
 
     try:
-        from src.fall_detector import FallDetector
+        from src.fall_detector import FallDetector, ActivityState
         from src.pose_detector import PersonPose
 
-        detector = FallDetector(frame_height=480)
+        # Configuration
+        NUM_SAMPLES = 100
+        FRAME_WIDTH = 640
+        FRAME_HEIGHT = 480
+        
+        detector = FallDetector(
+            frame_height=FRAME_HEIGHT,
+            confirmation_frames=3,  # Faster for benchmark
+            alert_cooldown=0
+        )
 
-        # Create synthetic poses
-        poses = []
-        for i in range(5):  # 5 people
-            keypoints = np.random.rand(17, 3) * np.array([640, 480, 1])
-            keypoints[:, 2] = np.random.rand(17) * 0.5 + 0.5  # Confidence 0.5-1.0
-            bbox = np.array([100 + i*80, 50, 200 + i*80, 450])
-            poses.append(PersonPose(
-                person_id=i,
-                keypoints=keypoints,
-                bbox=bbox,
-                confidence=0.9
-            ))
+        print(f"  Generating {NUM_SAMPLES * 2} synthetic sequences...")
 
-        # Benchmark
-        print("\n  Testing with 5 people, 10000 iterations...")
-        times = []
-        for _ in range(10000):
-            start = time.time()
-            detector.process(poses, time.time())
-            times.append(time.time() - start)
+        # Metrics counters
+        tp = 0  # Fall correctly detected
+        fn = 0  # Fall missed
+        tn = 0  # Normal correctly identified
+        fp = 0  # Normal incorrectly detected as fall
 
-        avg_time = np.mean(times) * 1000
-        std_time = np.std(times) * 1000
+        # 1. Test Normal Activities (Standing/Walking) -> Expect NEGATIVE
+        print("  Testing Normal Activities (Negative Class)...", end="")
+        for i in range(NUM_SAMPLES):
+            detector.reset()
+            # Simulate person walking across screen
+            start_x = np.random.randint(100, 500)
+            
+            # Generate 20 frames of walking (upright)
+            for f in range(20):
+                # Small random movement
+                x = start_x + (f * 2) 
+                y = 200 + np.sin(f/3) * 5
+                
+                # Create upright keypoints
+                kps = _create_pose_keypoints(x, y, h=170, w=50, upright=True)
+                pose = PersonPose(1, kps, np.array([x-25, y-85, x+25, y+85]), 0.9)
+                
+                events = detector.process([pose], time.time() + f*0.1)
+                
+                if events: # False Positive
+                    fp += 1
+                    break
+            else:
+                tn += 1 # Correctly finished without fall detection
+        print(" Done")
 
-        print(f"\n  Results:")
-        print(f"    - Average: {avg_time:.3f} ms (±{std_time:.3f})")
-        print(f"    - Max iterations/sec: {1000/avg_time:.0f}")
+        # 2. Test Fall Scenarios -> Expect POSITIVE
+        print("  Testing Fall Scenarios (Positive Class)...", end="")
+        for i in range(NUM_SAMPLES):
+            detector.reset()
+            # Simulate fall
+            start_x = np.random.randint(100, 500)
+            ground_y = 400
+            
+            # Generate 20 frames: 10 standing, 10 falling
+            detected = False
+            for f in range(20):
+                if f < 5: # Standing
+                    x = start_x
+                    y = 200
+                    upright = True
+                    ratio = 1.0
+                elif f < 10: # Falling phase
+                    x = start_x
+                    y = 200 + (f-5) * 40 # Drop fast
+                    upright = False # Tilt
+                    ratio = 1.0 - (f-5) * 0.1 # Width increases relative to height
+                else: # Fallen
+                    x = start_x
+                    y = ground_y
+                    upright = False
+                    ratio = 0.4
+                
+                kps = _create_pose_keypoints(x, y, h=170, w=50, upright=upright, ratio=ratio)
+                pose = PersonPose(1, kps, np.array([x-25, y-85, x+25, y+85]), 0.9)
+                
+                events = detector.process([pose], time.time() + f*0.1)
+                
+                if events:
+                    detected = True
+                    break
+            
+            if detected:
+                tp += 1
+            else:
+                fn += 1
+        print(" Done")
+
+        # Calculate Metrics
+        total = tp + tn + fp + fn
+        accuracy = (tp + tn) / total if total > 0 else 0
+        precision = tp / (tp + fp) if (tp + fp) > 0 else 0
+        recall = tp / (tp + fn) if (tp + fn) > 0 else 0
+        specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
+        f1_score = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0
+
+        print("\n  Performance Metrics:")
+        print(f"    Total Samples: {total}")
+        print(f"    - Accuracy:    {accuracy:.2%} (Overall correctness)")
+        print(f"    - Precision:   {precision:.2%} (Reliability of fall alerts)")
+        print(f"    - Recall:      {recall:.2%} (Ability to catch falls)")
+        print(f"    - Specificity: {specificity:.2%} (Ability to ignore normal activity)")
+        print(f"    - F1 Score:    {f1_score:.2f}  (Balance of Precision & Recall)")
+        
+        print("\n  Confusion Matrix:")
+        print(f"    [ TP={tp:<3} | FN={fn:<3} ] (Actual Falls)")
+        print(f"    [ FP={fp:<3} | TN={tn:<3} ] (Actual Normal)")
 
     except Exception as e:
-        print(f"  ✗ Benchmark failed: {e}")
+        print(f"  ✗ Evaluation failed: {e}")
         import traceback
         traceback.print_exc()
+
+def _create_pose_keypoints(x, y, h, w, upright=True, ratio=1.0):
+    """Helper to create dummy keypoints."""
+    # Simplified: just creating enough structure for the detector
+    kps = np.zeros((17, 3))
+    kps[:, 2] = 0.9 # Confidence
+    
+    if upright:
+        # Vertical alignment
+        kps[0] = [x, y - h/2, 0.9] # Nose
+        kps[11] = [x - w/2, y, 0.9] # L Hip
+        kps[12] = [x + w/2, y, 0.9] # R Hip
+        kps[15] = [x - w/2, y + h/2, 0.9] # L Ankle
+        kps[16] = [x + w/2, y + h/2, 0.9] # R Ankle
+    else:
+        # Horizontal/Fallen alignment (rotated 90 deg approx)
+        if ratio < 0.6: # Flat
+            kps[0] = [x - h/2, y + h/2, 0.9] # Nose (low)
+            kps[11] = [x, y + h/2, 0.9] 
+            kps[12] = [x, y + h/2, 0.9]
+            kps[15] = [x + h/2, y + h/2, 0.9]
+        else: # Tilted
+            kps[0] = [x, y, 0.9]
+            kps[11] = [x, y + 50, 0.9]
+            kps[16] = [x, y + 100, 0.9]
+
+    return kps
 
 
 def check_video_sources():

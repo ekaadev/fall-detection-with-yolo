@@ -61,11 +61,13 @@ telegram:
   # Enable Telegram notifications
   enabled: true
   # Bot token (from @BotFather)
-  bot_token: "YOUR_BOT_TOKEN_HERE"
+  bot_token: "8516696031:AAHjm9QvBGnnJUoWzvZBfgrtGreFoYnXcb0"
   # Chat ID to send alerts
-  chat_id: "YOUR_CHAT_ID_HERE"
+  chat_id: "5964470565"
   # Include keypoint snapshot in alert (privacy-safe, skeleton only)
-  send_skeleton_image: true
+  send_skeleton_image: false
+  # Include actual video frame in alert (shows real person)
+  send_raw_image: true
   # Alert message template
   message_template: "⚠️ FALL DETECTED!\n📍 Location: {location}\n🕐 Time: {time}\n👤 Person ID: {person_id}\n📊 Confidence: {confidence:.1%}"
   # Location name for alerts
